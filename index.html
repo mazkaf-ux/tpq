@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TPQ MurojaahKu</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-emerald-50/50 text-slate-800 min-h-screen p-4">
+  <div id="app" class="max-w-xl mx-auto bg-white rounded-2xl shadow-sm border border-emerald-100 p-6">
+    <h1 class="text-xl font-bold text-emerald-900 mb-1">TPQ MurojaahKu</h1>
+    <p class="text-sm text-slate-600 mb-5">Belajar & mengulang pelajaran tanpa tekanan nilai.</p>
+
+    <!-- Form Login / Daftar -->
+    <div id="auth-box" class="space-y-3">
+      <input id="email" type="email" placeholder="Email orang tua / ustaz" class="w-full border rounded-xl px-3 py-2 text-sm" />
+      <input id="password" type="password" placeholder="Kata sandi (minimal 6 karakter)" class="w-full border rounded-xl px-3 py-2 text-sm" />
+      <div class="flex gap-2 pt-1">
+        <button id="btn-login" class="flex-1 bg-emerald-700 text-white rounded-xl py-2 text-sm font-medium">Masuk</button>
+        <button id="btn-register" class="flex-1 bg-emerald-100 text-emerald-900 rounded-xl py-2 text-sm font-medium">Daftar Akun</button>
+      </div>
+      <p id="status-msg" class="text-xs text-rose-600 pt-1"></p>
+    </div>
+
+    <!-- Tampilan Setelah Login -->
+    <div id="dashboard-box" class="hidden space-y-4">
+      <div class="flex items-center justify-between border-b pb-3">
+        <div>
+          <p class="text-xs text-slate-500">Masuk sebagai</p>
+          <p id="user-email" class="text-sm font-semibold text-emerald-900"></p>
+        </div>
+        <button id="btn-logout" class="text-xs bg-slate-100 hover:bg-slate-200 px-3 py-1.5 rounded-lg">Keluar</button>
+      </div>
+
+      <div class="bg-emerald-50 rounded-xl p-4">
+        <h2 class="font-semibold text-emerald-900 text-sm mb-2">Profil Santri (Mode Belajar Anak)</h2>
+        <div class="flex gap-2">
+          <input id="student-name" type="text" placeholder="Nama santri (SD / SMP)" class="flex-1 bg-white border rounded-xl px-3 py-2 text-sm" />
+          <button id="btn-add-student" class="bg-emerald-700 text-white px-4 py-2 rounded-xl text-sm font-medium">Tambah</button>
+        </div>
+        <ul id="student-list" class="mt-3 space-y-2 text-sm"></ul>
+      </div>
+    </div>
+  </div>
+
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+    import {
+      getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword,
+      onAuthStateChanged, signOut
+    } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+    import {
+      getFirestore, collection, addDoc, query, where, onSnapshot, setDoc, doc
+    } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+    const firebaseConfig = {
+      apiKey: "AIzaSyA00cp_o_KVgtc20qIbScxZG0FVmY65VjM",
+      authDomain: "tpq-try.firebaseapp.com",
+      projectId: "tpq-try",
+      appId: "1:708476163283:web:5c44f2e6273d0ff17df026"
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const auth = getAuth(app);
+    const db = getFirestore(app);
+
+    const authBox = document.getElementById("auth-box");
+    const dashBox = document.getElementById("dashboard-box");
+    const statusMsg = document.getElementById("status-msg");
+    const emailInput = document.getElementById("email");
+    const passInput = document.getElementById("password");
+    const studentList = document.getElementById("student-list");
+
+    let unsubscribeStudents = null;
+
+    document.getElementById("btn-login").onclick = async () => {
+      statusMsg.textContent = "";
+      try {
+        await signInWithEmailAndPassword(auth, emailInput.value.trim(), passInput.value);
+      } catch (e) {
+        statusMsg.textContent = "Gagal masuk: " + e.message;
+      }
+    };
+
+    document.getElementById("btn-register").onclick = async () => {
+      statusMsg.textContent = "";
+      try {
+        const cred = await createUserWithEmailAndPassword(auth, emailInput.value.trim(), passInput.value);
+        await setDoc(doc(db, "users", cred.user.uid), {
+          email: emailInput.value.trim(),
+          role: "parent"
+        });
+      } catch (e) {
+        statusMsg.textContent = "Gagal daftar: " + e.message;
+      }
+    };
+
+    document.getElementById("btn-logout").onclick = () => signOut(auth);
+
+    document.getElementById("btn-add-student").onclick = async () => {
+      const nameInput = document.getElementById("student-name");
+      const name = nameInput.value.trim();
+      if (!name || !auth.currentUser) return;
+      await addDoc(collection(db, "students"), {
+        name,
+        parentUid: auth.currentUser.uid,
+        createdAt: Date.now()
+      });
+      nameInput.value = "";
+    };
+
+    onAuthStateChanged(auth, (user) => {
+      if (unsubscribeStudents) {
+        unsubscribeStudents();
+        unsubscribeStudents = null;
+      }
+      if (user) {
+        authBox.classList.add("hidden");
+        dashBox.classList.remove("hidden");
+        document.getElementById("user-email").textContent = user.email;
+
+        const q = query(collection(db, "students"), where("parentUid", "==", user.uid));
+        unsubscribeStudents = onSnapshot(q, (snap) => {
+          studentList.innerHTML = "";
+          snap.forEach((d) => {
+            const li = document.createElement("li");
+            li.className = "bg-white border rounded-xl px-3 py-2 flex items-center justify-between";
+            li.innerHTML = `<span>${d.data().name}</span><span class="text-xs text-emerald-700 font-medium">Siap Murojaah</span>`;
+            studentList.appendChild(li);
+          });
+        });
+      } else {
+        dashBox.classList.add("hidden");
+        authBox.classList.remove("hidden");
+      }
+    });
+  </script>
+</body>
+</html>
